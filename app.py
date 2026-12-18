@@ -2,6 +2,7 @@
 import streamlit as st
 import pandas as pd
 import joblib
+import matplotlib.pyplot as plt
 from pathlib import Path
 
 # =====================================
@@ -14,28 +15,30 @@ st.set_page_config(
     layout="centered"
 )
 
-MODEL_PATH = Path(__file__).parent / "model_netflix_pipeline.pkl"
+BASE_DIR = Path(__file__).parent
+MODEL_PATH = BASE_DIR / "model_netflix_pipeline.pkl"
+EVALUASI_PATH = BASE_DIR / "evaluasi_model.pkl"
 
 
 # =====================================
-# 2. CACHING MODEL
+# 2. CACHING MODEL DAN EVALUASI
 # =====================================
 
 @st.cache_resource
 def muat_model():
-    """Memuat model sekali dan menyimpannya dalam cache."""
     return joblib.load(MODEL_PATH)
+
+
+@st.cache_data
+def muat_evaluasi():
+    return joblib.load(EVALUASI_PATH)
 
 
 try:
     model = muat_model()
 
 except FileNotFoundError:
-    st.error(
-        "File model tidak ditemukan. "
-        "Pastikan model_netflix_pipeline.pkl berada "
-        "dalam folder yang sama dengan app.py."
-    )
+    st.error("File model_netflix_pipeline.pkl tidak ditemukan.")
     st.stop()
 
 except Exception as e:
@@ -55,7 +58,6 @@ st.write(
 )
 
 st.divider()
-
 st.subheader("Masukkan Data Tayangan")
 
 
@@ -96,7 +98,7 @@ with st.form("form_prediksi"):
     date_added = st.text_input(
         "Date Added",
         value="September 24, 2021",
-        help="Contoh format: September 24, 2021"
+        help="Contoh: September 24, 2021"
     )
 
     tombol_prediksi = st.form_submit_button(
@@ -122,7 +124,6 @@ if tombol_prediksi:
 
     else:
 
-        # Memeriksa format tanggal
         tanggal = pd.to_datetime(
             date_added.strip(),
             errors="coerce"
@@ -130,18 +131,13 @@ if tombol_prediksi:
 
         if pd.isna(tanggal):
             st.error(
-                "Format Date Added tidak valid. "
+                "Format tanggal tidak valid. "
                 "Gunakan contoh: September 24, 2021."
             )
 
         else:
 
-            # Menyesuaikan format tanggal dengan dataset
             tanggal_format = tanggal.strftime("%B %d, %Y")
-
-            # =====================================
-            # 6. MENYIAPKAN DATA PREDIKSI
-            # =====================================
 
             data_baru = pd.DataFrame([{
                 "country": country.strip(),
@@ -152,7 +148,7 @@ if tombol_prediksi:
             }])
 
             # =====================================
-            # 7. PROSES PREDIKSI DAN ERROR HANDLING
+            # 6. PROSES PREDIKSI
             # =====================================
 
             try:
@@ -160,7 +156,6 @@ if tombol_prediksi:
                 hasil = model.predict(data_baru)[0]
 
                 st.success("Prediksi berhasil dilakukan!")
-
                 st.subheader("Hasil Prediksi")
 
                 if hasil == "Movie":
@@ -172,7 +167,7 @@ if tombol_prediksi:
                 else:
                     st.info(f"Jenis Tayangan: {hasil}")
 
-                # Menampilkan probabilitas jika tersedia
+                # Visualisasi probabilitas
                 if hasattr(model, "predict_proba"):
 
                     probabilitas = model.predict_proba(
@@ -191,13 +186,97 @@ if tombol_prediksi:
                     )
 
                     st.write("**Probabilitas Prediksi:**")
+
                     st.bar_chart(grafik)
 
             except Exception as e:
 
                 st.error(
-                    f"Terjadi kesalahan saat melakukan prediksi: {e}"
+                    f"Terjadi kesalahan saat prediksi: {e}"
                 )
+
+
+# =====================================
+# 7. EVALUASI MODEL
+# =====================================
+
+st.divider()
+st.header("Evaluasi Model")
+
+try:
+
+    evaluasi = muat_evaluasi()
+
+    st.write(
+        "Evaluasi dilakukan menggunakan data pengujian "
+        "untuk mengukur kinerja Random Forest Classifier."
+    )
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.metric(
+            "Accuracy",
+            f"{evaluasi['accuracy']:.2%}"
+        )
+
+        st.metric(
+            "Precision",
+            f"{evaluasi['precision']:.2%}"
+        )
+
+    with col2:
+        st.metric(
+            "Recall",
+            f"{evaluasi['recall']:.2%}"
+        )
+
+        st.metric(
+            "F1-Score",
+            f"{evaluasi['f1_score']:.2%}"
+        )
+
+    # Confusion Matrix
+    st.subheader("Confusion Matrix")
+
+    cm = evaluasi["confusion_matrix"]
+    kelas = evaluasi["classes"]
+
+    fig, ax = plt.subplots(figsize=(6, 4))
+
+    ax.imshow(cm, cmap="Blues")
+
+    ax.set_title("Confusion Matrix Random Forest")
+    ax.set_xlabel("Prediksi")
+    ax.set_ylabel("Aktual")
+
+    ax.set_xticks(range(len(kelas)))
+    ax.set_yticks(range(len(kelas)))
+
+    ax.set_xticklabels(kelas)
+    ax.set_yticklabels(kelas)
+
+    for i in range(len(kelas)):
+        for j in range(len(kelas)):
+            ax.text(
+                j, i, cm[i][j],
+                ha="center",
+                va="center",
+                color="black"
+            )
+
+    plt.tight_layout()
+    st.pyplot(fig)
+    plt.close(fig)
+
+except FileNotFoundError:
+    st.warning(
+        "File evaluasi_model.pkl belum tersedia. "
+        "Silakan unggah file hasil evaluasi dari Google Colab."
+    )
+
+except Exception as e:
+    st.error(f"Evaluasi model gagal ditampilkan: {e}")
 
 
 # =====================================
@@ -205,12 +284,13 @@ if tombol_prediksi:
 # =====================================
 
 st.divider()
-
-st.subheader("Informasi Model")
+st.header("Informasi Model")
 
 st.write("**Algoritma:** Random Forest Classifier")
 st.write("**Dataset:** Netflix Titles")
+st.write("**Jumlah data awal:** 8.807")
 st.write("**Jumlah fitur:** 5 atribut")
 st.write("**Target:** Movie dan TV Show")
 st.write("**Preprocessing:** SimpleImputer dan OneHotEncoder")
-st.write("**Caching:** st.cache_resource")
+st.write("**Caching:** st.cache_resource dan st.cache_data")
+st.write("**Evaluasi:** Accuracy, Precision, Recall, F1-Score")
